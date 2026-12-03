@@ -19,7 +19,7 @@ struct Cli {
     /// Input assembly file (.asm)
     input: String,
 
-    /// Output directory (defaults to the same directory as the input file)
+    /// Output file name in the out directory (the .bin, .mem, and .lst extensions are added)
     #[arg(short, long)]
     output: Option<String>,
 }
@@ -62,44 +62,36 @@ fn main() -> Result<()> {
     );
 
     // 3. Generate output files
-    let out_base = match &cli.output {
-        Some(dir) => {
-            // Ensure output directory exists
-            std::fs::create_dir_all(dir)?;
-            let stem = Path::new(input)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("output");
-            format!("{}/{}.asm", dir, stem) // codegen derives .bin/.mem/.lst from this
-        }
-        None => input.to_string(),
-    };
-
-    codegen::generate_all(&out_base, &asm_lines)?;
-
-    let stem = Path::new(&out_base)
+    let out_path = Path::new("out");
+    let stem = cli
+        .output
+        .as_deref()
+        .map(Path::new)
+        .unwrap_or_else(|| Path::new(input))
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("output");
-    let parent = Path::new(&out_base)
-        .parent()
-        .unwrap_or_else(|| Path::new("."));
+    let out_base = out_path.join(stem).with_extension("asm");
+    let out_base_str = out_base.to_str().unwrap_or("output.asm");
+
+    std::fs::create_dir_all(out_path)?;
+    codegen::generate_all(out_base_str, &asm_lines)?;
 
     println!("{}", "[codegen]  Output files:".green());
     println!(
         "           {} {}",
         "BIN:".bold(),
-        parent.join(format!("{}.bin", stem)).display()
+        out_path.join(format!("{}.bin", stem)).display()
     );
     println!(
         "           {} {}",
         "MEM:".bold(),
-        parent.join(format!("{}.mem", stem)).display()
+        out_path.join(format!("{}.mem", stem)).display()
     );
     println!(
         "           {} {}",
         "LST:".bold(),
-        parent.join(format!("{}.lst", stem)).display()
+        out_path.join(format!("{}.lst", stem)).display()
     );
 
     println!(

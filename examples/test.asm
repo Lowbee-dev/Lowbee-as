@@ -1,4 +1,4 @@
-.include "lowbee_pollen.inc"
+.include "../include/lowbee_pollen.inc"
 
 ; constantes definidas por el usuario
 .define MI_VALOR 0x01
