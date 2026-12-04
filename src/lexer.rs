@@ -61,13 +61,18 @@ pub struct SourceLine {
 // ---------------------------------------------------------------------------
 
 const MNEMONICS: &[&str] = &[
-    "NOP", "MOV", "LDI", "LD", "ST", "PUSH", "POP",
-    "ADD", "ADC", "SUB", "SBC", "AND", "OR", "XOR",
-    "INC", "DEC", "LSL", "LSR", "ROL", "ROR", "CMP",
-    "JMP", "CALL", "RET", "RETI",
-    "BREQ", "BRNE", "BRCS", "BRCC",
-    "EI", "DI", "HALT",
-    "IN", "OUT",
+    "NOP", "HALT", "EI", "DI", "RET", "RETI",
+    "ADD", "ADC", "SUB", "SBC", "INC", "DEC",
+    "MUL", "DIV", "MOD",
+    "AND", "OR", "XOR", "NOT", "SHL", "SHR", "ROL", "ROR",
+    "BSET", "BCLR", "BTGL", "BTST",
+    "MOV", "XCH",
+    "PUSH", "POP",
+    "LDI", "ADDI", "SUBI",
+    "LD", "ST",
+    "INX", "DEX", "INY", "DEY", "INZ", "DEZ",
+    "JMP", "CALL",
+    "JEQ", "JNE", "JGT", "JLT", "JGE", "JLE", "JC", "JNC",
 ];
 
 fn is_mnemonic(word: &str) -> bool {

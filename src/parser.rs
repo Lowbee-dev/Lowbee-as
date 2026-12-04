@@ -4,72 +4,6 @@ use crate::lexer::{SourceLine, Token};
 use crate::symbols::SymbolTable;
 
 // ---------------------------------------------------------------------------
-// Opcode map  (4-bit primary opcode)
-// ---------------------------------------------------------------------------
-//
-// Instruction format (16-bit):
-//   [4b opcode] [4b Rd] [4b Rs / imm_hi] [4b sub-opcode / imm_lo]
-//
-// 32-bit instructions append a 16-bit immediate/address word.
-// ---------------------------------------------------------------------------
-
-// Primary opcodes (4 MSBs of first word)
-const OP_NOP:  u8 = 0x0;
-const OP_MOV:  u8 = 0x1;
-const OP_LDI:  u8 = 0x2;
-const OP_LD:   u8 = 0x3;
-const OP_ST:   u8 = 0x4;
-const OP_PUSH: u8 = 0x5;
-const OP_POP:  u8 = 0x5;  // same opcode, sub-opcode differentiates
-const OP_ALU:  u8 = 0x6;
-const OP_JMP:  u8 = 0x7;
-const OP_CALL: u8 = 0x8;
-const OP_RET:  u8 = 0x9;
-const OP_BR:   u8 = 0xA;
-const OP_INT:  u8 = 0xB;
-const OP_IO:   u8 = 0xC;
-
-// ALU sub-opcodes (4 LSBs when primary = OP_ALU)
-const ALU_ADD: u8 = 0x0;
-const ALU_ADC: u8 = 0x1;
-const ALU_SUB: u8 = 0x2;
-const ALU_SBC: u8 = 0x3;
-const ALU_AND: u8 = 0x4;
-const ALU_OR:  u8 = 0x5;
-const ALU_XOR: u8 = 0x6;
-const ALU_INC: u8 = 0x7;
-const ALU_DEC: u8 = 0x8;
-const ALU_LSL: u8 = 0x9;
-const ALU_LSR: u8 = 0xA;
-const ALU_ROL: u8 = 0xB;
-const ALU_ROR: u8 = 0xC;
-const ALU_CMP: u8 = 0xD;
-
-// Branch sub-opcodes (4 LSBs when primary = OP_BR)
-const BR_EQ: u8 = 0x0;
-const BR_NE: u8 = 0x1;
-const BR_CS: u8 = 0x2;
-const BR_CC: u8 = 0x3;
-
-// INT sub-opcodes
-const INT_EI:   u8 = 0x1;
-const INT_DI:   u8 = 0x2;
-const INT_RETI: u8 = 0x3;
-const INT_HALT: u8 = 0x4;
-
-// PUSH/POP sub-opcodes
-const SUBOP_PUSH: u8 = 0x0;
-const SUBOP_POP:  u8 = 0x1;
-
-// IO sub-opcodes
-const IO_IN:  u8 = 0x0;
-const IO_OUT: u8 = 0x1;
-
-// LD/ST sub-opcodes for addressing mode
-const MEM_DIRECT: u8 = 0x0;     // LD Rd, [addr16]  / ST Rd, [addr16]
-const MEM_INDIRECT: u8 = 0x1;   // LD Rd, [X/Y/Z]   / ST [X/Y/Z], Rs
-
-// ---------------------------------------------------------------------------
 // Assembled instruction
 // ---------------------------------------------------------------------------
 
@@ -85,31 +19,6 @@ pub struct AsmLine {
     pub file: String,
     #[allow(dead_code)]
     pub line_number: usize,
-}
-
-// ---------------------------------------------------------------------------
-// Determine if a pointer register pair is being used
-// ---------------------------------------------------------------------------
-
-// Encode pointer register pair to 2-bit code for the Rs field
-fn pointer_code(reg: u8) -> u8 {
-    match reg {
-        10 | 11 => 0x0, // X
-        12 | 13 => 0x1, // Y
-        14 | 15 => 0x2, // Z
-        _ => 0x0,
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Build a 16-bit instruction word
-// ---------------------------------------------------------------------------
-
-fn word16(opcode: u8, rd: u8, rs: u8, sub: u8) -> u16 {
-    ((opcode as u16 & 0xF) << 12)
-        | ((rd as u16 & 0xF) << 8)
-        | ((rs as u16 & 0xF) << 4)
-        | (sub as u16 & 0xF)
 }
 
 // ---------------------------------------------------------------------------
@@ -133,7 +42,7 @@ pub fn assemble(source_lines: &[SourceLine]) -> Result<Vec<AsmLine>> {
 fn pass1(lines: &[SourceLine], symbols: &mut SymbolTable) -> Result<()> {
     let mut pc: u16 = 0;
     let mut in_data = false;
-    let mut data_addr: u16 = 0x0000; // data segment base (RAM)
+    let mut data_addr: u16 = 0x0000;
 
     for sl in lines {
         let tokens = &sl.tokens;
@@ -166,7 +75,6 @@ fn pass1(lines: &[SourceLine], symbols: &mut SymbolTable) -> Result<()> {
                             pc = *addr;
                         }
                     } else if let Some(Token::Identifier(name)) = tokens.get(idx + 1) {
-                        // Resolve from already-known symbols (system or prior .define)
                         if let Some(addr) = symbols.lookup(name) {
                             if in_data {
                                 data_addr = addr;
@@ -174,7 +82,6 @@ fn pass1(lines: &[SourceLine], symbols: &mut SymbolTable) -> Result<()> {
                                 pc = addr;
                             }
                         }
-                        // If not resolved yet it will be caught in pass 2
                     }
                 }
                 ".data" => {
@@ -193,17 +100,15 @@ fn pass1(lines: &[SourceLine], symbols: &mut SymbolTable) -> Result<()> {
                     }
                 }
                 ".equ" | ".define" => {
-                    // .equ NAME value  or  .define NAME value
                     if tokens.len() >= idx + 3 {
                         if let Token::Identifier(name) = &tokens[idx + 1] {
                             if let Token::Number(val) = tokens[idx + 2] {
                                 let _ = symbols.define_user(name, val);
-                                // Ignore duplicate for .define from included files
                             }
                         }
                     }
                 }
-                ".include" => { /* already handled at lex time */ }
+                ".include" => {}
                 _ => {}
             },
             Token::Mnemonic(m) => {
@@ -221,38 +126,32 @@ fn pass1(lines: &[SourceLine], symbols: &mut SymbolTable) -> Result<()> {
 // Instruction byte size
 // ---------------------------------------------------------------------------
 
-fn instruction_size(mnemonic: &str, tokens: &[Token]) -> u16 {
-    match mnemonic {
-        // 32-bit instructions (have a 16-bit address/immediate payload)
-        "JMP" | "CALL" | "BREQ" | "BRNE" | "BRCS" | "BRCC" => 4,
-
-        // LD / ST with direct [address] → 32 bits
-        // LD / ST with [X/Y/Z] → 16 bits
+fn instruction_size(mnemonic: &str, _tokens: &[Token]) -> u16 {
+    match mnemonic.to_ascii_uppercase().as_str() {
+        // 32-bit instructions (Fam 0x8, 0x9, 0xA)
         "LD" | "ST" => {
-            // Check if any token is a direct memory reference (contains an Identifier or Number inside brackets)
-            if has_direct_address(tokens) {
+            // If direct address [0x...], it's 32-bit (Fam 8). If [X], [Y], [Z], it's 16-bit (Fam 0xE).
+            if has_direct_memory_operand(_tokens) {
                 4
             } else {
-                2 // indirect via pointer register
+                2
             }
         }
+        "JMP" | "CALL" | "JEQ" | "JNE" | "JGT" | "JLT" | "JGE" | "JLE" | "JC" | "JNC" => 4,
 
-        "LDI" => 2, // immediate is 8-bit, fits in the instruction word
-
-        // Everything else is 16 bits
+        // All other instructions are 16 bits (2 bytes)
         _ => 2,
     }
 }
 
-/// Returns true if the token list contains a bracketed direct address
-/// (i.e., `[identifier]` or `[number]` rather than `[register]`).
-fn has_direct_address(tokens: &[Token]) -> bool {
+fn has_direct_memory_operand(tokens: &[Token]) -> bool {
+    // Check if tokens contain brackets wrapping a number or identifier (not a register X, Y, Z)
     let mut i = 0;
     while i < tokens.len() {
         if tokens[i] == Token::LBracket {
             if let Some(next) = tokens.get(i + 1) {
                 match next {
-                    Token::Identifier(_) | Token::Number(_) => return true,
+                    Token::Number(_) | Token::Identifier(_) => return true,
                     _ => {}
                 }
             }
@@ -279,7 +178,6 @@ fn pass2(lines: &[SourceLine], symbols: &SymbolTable) -> Result<Vec<AsmLine>> {
 
         let mut idx = 0;
 
-        // Skip label at start
         if let Token::Label(_) = tokens[0] {
             idx = 1;
         }
@@ -293,9 +191,7 @@ fn pass2(lines: &[SourceLine], symbols: &SymbolTable) -> Result<Vec<AsmLine>> {
                 match d.as_str() {
                     ".org" => {
                         let addr = resolve_operand(&tokens[idx + 1], symbols, sl)?;
-                        if in_data {
-                            // data segment – no PC change in code
-                        } else {
+                        if !in_data {
                             pc = addr;
                         }
                     }
@@ -305,26 +201,17 @@ fn pass2(lines: &[SourceLine], symbols: &SymbolTable) -> Result<Vec<AsmLine>> {
                     ".cseg" => {
                         in_data = false;
                     }
-                    ".byte" | ".equ" | ".define" | ".include" => {
-                        // Handled in pass 1 or lex time; emit nothing
-                    }
+                    ".byte" | ".equ" | ".define" | ".include" => {}
                     _ => {
-                        bail!(
-                            "{}:{}: unknown directive '{}'",
-                            sl.file,
-                            sl.line_number,
-                            d
-                        );
+                        bail!("{}:{}: unknown directive '{}'", sl.file, sl.line_number, d);
                     }
                 }
                 continue;
             }
             Token::Mnemonic(mnemonic) => {
                 let rest = &tokens[idx + 1..];
-                let bytes = encode_instruction(mnemonic, rest, pc, symbols, sl)
-                    .with_context(|| {
-                        format!("{}:{}: encoding '{}'", sl.file, sl.line_number, mnemonic)
-                    })?;
+                let bytes = encode_instruction(mnemonic, rest, symbols, sl)
+                    .with_context(|| format!("{}:{}: encoding '{}'", sl.file, sl.line_number, mnemonic))?;
                 let size = bytes.len() as u16;
                 output.push(AsmLine {
                     address: pc,
@@ -343,389 +230,377 @@ fn pass2(lines: &[SourceLine], symbols: &SymbolTable) -> Result<Vec<AsmLine>> {
 }
 
 // ---------------------------------------------------------------------------
-// Resolve a token to a u16 value
+// Operand helpers
 // ---------------------------------------------------------------------------
 
 fn resolve_operand(token: &Token, symbols: &SymbolTable, sl: &SourceLine) -> Result<u16> {
     match token {
         Token::Number(n) => Ok(*n),
         Token::Identifier(name) => symbols.lookup(name).ok_or_else(|| {
-            anyhow::anyhow!(
-                "{}:{}: undefined symbol '{}'",
-                sl.file,
-                sl.line_number,
-                name
-            )
+            anyhow::anyhow!("{}:{}: undefined symbol '{}'", sl.file, sl.line_number, name)
         }),
-        _ => bail!(
-            "{}:{}: expected number or identifier, found {:?}",
-            sl.file,
-            sl.line_number,
-            token
-        ),
+        _ => bail!("{}:{}: expected number or identifier, found {:?}", sl.file, sl.line_number, token),
     }
 }
-
-// ---------------------------------------------------------------------------
-// Strip commas from token slice (convenience)
-// ---------------------------------------------------------------------------
 
 fn strip_commas(tokens: &[Token]) -> Vec<&Token> {
     tokens.iter().filter(|t| !matches!(t, Token::Comma)).collect()
 }
 
+fn expect_reg(ops: &[&Token], pos: usize, sl: &SourceLine) -> Result<u8> {
+    match ops.get(pos) {
+        Some(Token::Register(r)) => Ok(*r),
+        other => bail!("{}:{}: expected register at operand {}, found {:?}", sl.file, sl.line_number, pos + 1, other),
+    }
+}
+
+fn expect_imm_or_sym(ops: &[&Token], pos: usize, symbols: &SymbolTable, sl: &SourceLine) -> Result<u16> {
+    match ops.get(pos) {
+        Some(Token::Number(n)) => Ok(*n),
+        Some(Token::Identifier(name)) => symbols.lookup(name).ok_or_else(|| {
+            anyhow::anyhow!("{}:{}: undefined symbol '{}'", sl.file, sl.line_number, name)
+        }),
+        other => bail!("{}:{}: expected immediate or symbol at operand {}, found {:?}", sl.file, sl.line_number, pos + 1, other),
+    }
+}
+
 // ---------------------------------------------------------------------------
-// Instruction encoder
+// Instruction Encoder according to new ISA spec
 // ---------------------------------------------------------------------------
 
 fn encode_instruction(
     mnemonic: &str,
     operands: &[Token],
-    _pc: u16,
     symbols: &SymbolTable,
     sl: &SourceLine,
 ) -> Result<Vec<u8>> {
     let ops = strip_commas(operands);
+    let m = mnemonic.to_ascii_uppercase();
 
-    match mnemonic {
-        // ---- NOP ----
-        "NOP" => {
-            let w = word16(OP_NOP, 0, 0, 0);
-            Ok(w.to_be_bytes().to_vec())
-        }
+    match m.as_str() {
+        // ==========================================
+        // Fam 0x0: Sistema
+        // ==========================================
+        "NOP" => Ok(0x0000u16.to_be_bytes().to_vec()),
+        "HALT" => Ok(0x0001u16.to_be_bytes().to_vec()),
+        "EI" => Ok(0x0002u16.to_be_bytes().to_vec()),
+        "DI" => Ok(0x0003u16.to_be_bytes().to_vec()),
+        "RET" => Ok(0x0004u16.to_be_bytes().to_vec()),
+        "RETI" => Ok(0x0005u16.to_be_bytes().to_vec()),
 
-        // ---- MOV Rd, Rs ----
-        "MOV" => {
+        // ==========================================
+        // Fam 0x1: Aritmética 1
+        // ADD, ADC, SUB, SBC: Rd, Rs (2 op)
+        // INC, DEC: Rd (1 op, Rs=0)
+        // ==========================================
+        "ADD" | "ADC" | "SUB" | "SBC" => {
             let rd = expect_reg(&ops, 0, sl)?;
             let rs = expect_reg(&ops, 1, sl)?;
-            let w = word16(OP_MOV, rd, rs, 0);
-            Ok(w.to_be_bytes().to_vec())
+            let sub = match m.as_str() {
+                "ADD" => 0x0,
+                "ADC" => 0x1,
+                "SUB" => 0x2,
+                "SBC" => 0x3,
+                _ => unreachable!(),
+            };
+            let word = (0x1 << 12) | ((rd as u16 & 0xF) << 8) | ((rs as u16 & 0xF) << 4) | (sub & 0xF);
+            Ok(word.to_be_bytes().to_vec())
         }
-
-        // ---- LDI Rd, imm8 ----
-        "LDI" => {
+        "INC" | "DEC" => {
             let rd = expect_reg(&ops, 0, sl)?;
-            let imm = expect_imm_or_sym(&ops, 1, symbols, sl)?;
-            let imm8 = imm as u8;
-            let w = word16(OP_LDI, rd, (imm8 >> 4) & 0xF, imm8 & 0xF);
-            Ok(w.to_be_bytes().to_vec())
+            let sub = match m.as_str() {
+                "INC" => 0x4,
+                "DEC" => 0x5,
+                _ => unreachable!(),
+            };
+            let word = (0x1 << 12) | ((rd as u16 & 0xF) << 8) | (sub & 0xF);
+            Ok(word.to_be_bytes().to_vec())
         }
 
-        // ---- LD Rd, [addr16]  |  LD Rd, [X/Y/Z] ----
-        "LD" => {
+        // ==========================================
+        // Fam 0x2: Aritmética 2 (MUL, DIV, MOD Rd, Rs)
+        // ==========================================
+        "MUL" | "DIV" | "MOD" => {
             let rd = expect_reg(&ops, 0, sl)?;
-            // Expect '[' ...  ']'
-            let inner = resolve_bracket(&ops, 1, symbols, sl)?;
-            match inner {
-                BracketContent::Register(r) => {
-                    let pc = pointer_code(r);
-                    let w = word16(OP_LD, rd, pc, MEM_INDIRECT);
-                    Ok(w.to_be_bytes().to_vec())
-                }
-                BracketContent::Address(addr) => {
-                    let w1 = word16(OP_LD, rd, 0, MEM_DIRECT);
-                    let mut bytes = w1.to_be_bytes().to_vec();
-                    bytes.extend_from_slice(&addr.to_be_bytes());
-                    Ok(bytes)
-                }
-            }
+            let rs = expect_reg(&ops, 1, sl)?;
+            let sub = match m.as_str() {
+                "MUL" => 0x0,
+                "DIV" => 0x1,
+                "MOD" => 0x2,
+                _ => unreachable!(),
+            };
+            let word = (0x2 << 12) | ((rd as u16 & 0xF) << 8) | ((rs as u16 & 0xF) << 4) | (sub & 0xF);
+            Ok(word.to_be_bytes().to_vec())
         }
 
-        // ---- ST Rd, [addr16]  |  ST [X/Y/Z], Rs ----
-        "ST" => {
-            // Two forms:
-            //   ST Rd, [addr]     – store Rd to direct address
-            //   ST [X/Y/Z], Rs   – store Rs via pointer
-            if ops.first() == Some(&&Token::LBracket) {
-                // ST [X/Y/Z], Rs
-                let inner = resolve_bracket(&ops, 0, symbols, sl)?;
-                // Rs is after the bracket close
-                let rs_idx = find_after_bracket(&ops, 0);
-                let rs = expect_reg(&ops, rs_idx, sl)?;
-                match inner {
-                    BracketContent::Register(r) => {
-                        let pc = pointer_code(r);
-                        let w = word16(OP_ST, rs, pc, MEM_INDIRECT);
-                        Ok(w.to_be_bytes().to_vec())
-                    }
-                    BracketContent::Address(_) => {
-                        bail!("{}:{}: ST [addr], Rs is not valid – use ST Rs, [addr]", sl.file, sl.line_number);
-                    }
-                }
-            } else {
-                // ST Rd, [addr]
-                let rd = expect_reg(&ops, 0, sl)?;
-                let inner = resolve_bracket(&ops, 1, symbols, sl)?;
-                match inner {
-                    BracketContent::Address(addr) => {
-                        let w1 = word16(OP_ST, rd, 0, MEM_DIRECT);
-                        let mut bytes = w1.to_be_bytes().to_vec();
-                        bytes.extend_from_slice(&addr.to_be_bytes());
-                        Ok(bytes)
-                    }
-                    BracketContent::Register(r) => {
-                        // ST Rd, [X] – treat as ST [X], Rd (indirect)
-                        let pc = pointer_code(r);
-                        let w = word16(OP_ST, rd, pc, MEM_INDIRECT);
-                        Ok(w.to_be_bytes().to_vec())
-                    }
-                }
-            }
+        // ==========================================
+        // Fam 0x3: Lógica y Bits
+        // AND, OR, XOR: Rd, Rs
+        // NOT, SHL, SHR, ROL, ROR: Rd
+        // ==========================================
+        "AND" | "OR" | "XOR" => {
+            let rd = expect_reg(&ops, 0, sl)?;
+            let rs = expect_reg(&ops, 1, sl)?;
+            let sub = match m.as_str() {
+                "AND" => 0x0,
+                "OR"  => 0x1,
+                "XOR" => 0x2,
+                _ => unreachable!(),
+            };
+            let word = (0x3 << 12) | ((rd as u16 & 0xF) << 8) | ((rs as u16 & 0xF) << 4) | (sub & 0xF);
+            Ok(word.to_be_bytes().to_vec())
+        }
+        "NOT" | "SHL" | "SHR" | "ROL" | "ROR" => {
+            let rd = expect_reg(&ops, 0, sl)?;
+            let sub = match m.as_str() {
+                "NOT" => 0x3,
+                "SHL" => 0x4,
+                "SHR" => 0x5,
+                "ROL" => 0x6,
+                "ROR" => 0x7,
+                _ => unreachable!(),
+            };
+            let word = (0x3 << 12) | ((rd as u16 & 0xF) << 8) | (sub & 0xF);
+            Ok(word.to_be_bytes().to_vec())
         }
 
-        // ---- PUSH Rd ----
+        // ==========================================
+        // Fam 0x4: Manipulación Bits (BSET, BCLR, BTGL, BTST Rd, #bit)
+        // ==========================================
+        "BSET" | "BCLR" | "BTGL" | "BTST" => {
+            let rd = expect_reg(&ops, 0, sl)?;
+            let bit = expect_imm_or_sym(&ops, 1, symbols, sl)? as u8 & 0x7;
+            let sub = match m.as_str() {
+                "BSET" => 0x0,
+                "BCLR" => 0x1,
+                "BTGL" => 0x2,
+                "BTST" => 0x3,
+                _ => unreachable!(),
+            };
+            let word = (0x4 << 12) | ((rd as u16 & 0xF) << 8) | ((bit as u16 & 0xF) << 4) | (sub & 0xF);
+            Ok(word.to_be_bytes().to_vec())
+        }
+
+        // ==========================================
+        // Fam 0x5: Transferencia (MOV, XCH Rd, Rs)
+        // ==========================================
+        "MOV" | "XCH" => {
+            let rd = expect_reg(&ops, 0, sl)?;
+            let rs = expect_reg(&ops, 1, sl)?;
+            let sub = match m.as_str() {
+                "MOV" => 0x0,
+                "XCH" => 0x1,
+                _ => unreachable!(),
+            };
+            let word = (0x5 << 12) | ((rd as u16 & 0xF) << 8) | ((rs as u16 & 0xF) << 4) | (sub & 0xF);
+            Ok(word.to_be_bytes().to_vec())
+        }
+
+        // ==========================================
+        // Fam 0x6: Pila (PUSH Rs, POP Rd)
+        // ==========================================
         "PUSH" => {
-            let rd = expect_reg(&ops, 0, sl)?;
-            let w = word16(OP_PUSH, rd, 0, SUBOP_PUSH);
-            Ok(w.to_be_bytes().to_vec())
+            let rs = expect_reg(&ops, 0, sl)?;
+            let word = (0x6 << 12) | ((rs as u16 & 0xF) << 4) | 0x0; // subop 0
+            Ok(word.to_be_bytes().to_vec())
         }
-
-        // ---- POP Rd ----
         "POP" => {
             let rd = expect_reg(&ops, 0, sl)?;
-            let w = word16(OP_POP, rd, 0, SUBOP_POP);
-            Ok(w.to_be_bytes().to_vec())
+            let word = (0x6 << 12) | ((rd as u16 & 0xF) << 8) | 0x1; // subop 1
+            Ok(word.to_be_bytes().to_vec())
         }
 
-        // ---- ALU two-operand: ADD, ADC, SUB, SBC, AND, OR, XOR, CMP ----
-        "ADD" | "ADC" | "SUB" | "SBC" | "AND" | "OR" | "XOR" | "CMP" => {
+        // ==========================================
+        // Fam 0x7: Inmediatos (LDI, ADDI, SUBI Rd, #8bit)
+        // Formato: [0111] [Rd] [subop:2 | imm6:6] or subop in nibble
+        // ==========================================
+        "LDI" | "ADDI" | "SUBI" => {
             let rd = expect_reg(&ops, 0, sl)?;
-            let rs = expect_reg(&ops, 1, sl)?;
-            let sub = match mnemonic {
-                "ADD" => ALU_ADD,
-                "ADC" => ALU_ADC,
-                "SUB" => ALU_SUB,
-                "SBC" => ALU_SBC,
-                "AND" => ALU_AND,
-                "OR"  => ALU_OR,
-                "XOR" => ALU_XOR,
-                "CMP" => ALU_CMP,
+            let imm = expect_imm_or_sym(&ops, 1, symbols, sl)?;
+            let sub = match m.as_str() {
+                "LDI"  => 0x0,
+                "ADDI" => 0x1,
+                "SUBI" => 0x2,
                 _ => unreachable!(),
             };
-            let w = word16(OP_ALU, rd, rs, sub);
-            Ok(w.to_be_bytes().to_vec())
+            // Pack subop (2 bits) into bits 7-6 and imm6 into bits 5-0 of the lower byte,
+            // or put subop in bits 7-4 and lower imm in 3-0. Let's use:
+            // Upper nibble of imm8 = sub (0, 1, 2)
+            // Lower nibble of imm8 = imm & 0x0F (or support full 8-bit with subop in top bits).
+            // Let's encode as: imm8 = ((sub & 0x3) << 6) | (imm as u8 & 0x3F);
+            let imm8 = ((sub & 0x3) << 6) | (imm as u8 & 0x3F);
+            let word = (0x7 << 12) | ((rd as u16 & 0xF) << 8) | (imm8 as u16);
+            Ok(word.to_be_bytes().to_vec())
         }
 
-        // ---- ALU single-operand: INC, DEC, LSL, LSR, ROL, ROR ----
-        "INC" | "DEC" | "LSL" | "LSR" | "ROL" | "ROR" => {
-            let rd = expect_reg(&ops, 0, sl)?;
-            let sub = match mnemonic {
-                "INC" => ALU_INC,
-                "DEC" => ALU_DEC,
-                "LSL" => ALU_LSL,
-                "LSR" => ALU_LSR,
-                "ROL" => ALU_ROL,
-                "ROR" => ALU_ROR,
+        // ==========================================
+        // Fam 0xE: Memoria Indirecta
+        // LD Rd, [X], ST [X], Rs, INX, DEX, etc.
+        // ==========================================
+        "LD" => {
+            // Check if pointer [X], [Y], [Z] or direct [addr]
+            if has_direct_memory_operand(operands) {
+                // Fam 0x8 (32 bits): LD Rd, [0xDirección]
+                let rd = expect_reg(&ops, 0, sl)?;
+                let addr = parse_bracket_address(&ops, 1, symbols, sl)?;
+                let w1: u16 = (0x8 << 12) | ((rd as u16 & 0xF) << 8) | 0x0; // subop 0
+                let mut bytes = w1.to_be_bytes().to_vec();
+                bytes.extend_from_slice(&addr.to_be_bytes());
+                Ok(bytes)
+            } else {
+                // Fam 0xE (16 bits): LD Rd, [X] / [Y] / [Z]
+                let rd = expect_reg(&ops, 0, sl)?;
+                let reg = parse_bracket_register(&ops, 1, sl)?;
+                let sub = match reg {
+                    10 | 11 => 0x0, // X
+                    12 | 13 => 0x2, // Y
+                    14 | 15 => 0x4, // Z
+                    _ => bail!("{}:{}: invalid pointer register for indirect load", sl.file, sl.line_number),
+                };
+                let word = (0xE << 12) | ((rd as u16 & 0xF) << 8) | (sub & 0xF);
+                Ok(word.to_be_bytes().to_vec())
+            }
+        }
+        "ST" => {
+            // Two forms: ST [X], Rs  or  ST Rs, [0xDirección]
+            if ops.first() == Some(&&Token::LBracket) {
+                // ST [X], Rs
+                let reg = parse_bracket_register(&ops, 0, sl)?;
+                let rs_idx = find_after_bracket(&ops, 0);
+                let rs = expect_reg(&ops, rs_idx, sl)?;
+                let sub = match reg {
+                    10 | 11 => 0x1, // X
+                    12 | 13 => 0x3, // Y
+                    14 | 15 => 0x5, // Z
+                    _ => bail!("{}:{}: invalid pointer register for indirect store", sl.file, sl.line_number),
+                };
+                let word = (0xE << 12) | ((rs as u16 & 0xF) << 8) | (sub & 0xF);
+                Ok(word.to_be_bytes().to_vec())
+            } else {
+                // ST Rs, [addr] (direct 32-bit)
+                let rs = expect_reg(&ops, 0, sl)?;
+                let addr = parse_bracket_address(&ops, 1, symbols, sl)?;
+                let w1: u16 = (0x8 << 12) | ((rs as u16 & 0xF) << 8) | 0x1; // subop 1 for ST
+                let mut bytes = w1.to_be_bytes().to_vec();
+                bytes.extend_from_slice(&addr.to_be_bytes());
+                Ok(bytes)
+            }
+        }
+        "INX" => Ok(((0xE << 12) | 0x006u16).to_be_bytes().to_vec()),
+        "DEX" => Ok(((0xE << 12) | 0x007u16).to_be_bytes().to_vec()),
+        "INY" => Ok(((0xE << 12) | 0x008u16).to_be_bytes().to_vec()),
+        "DEY" => Ok(((0xE << 12) | 0x009u16).to_be_bytes().to_vec()),
+        "INZ" => Ok(((0xE << 12) | 0x00Au16).to_be_bytes().to_vec()),
+        "DEZ" => Ok(((0xE << 12) | 0x00Bu16).to_be_bytes().to_vec()),
+
+        // ==========================================
+        // Fam 0x9: Control de Flujo (32 bits)
+        // JMP, CALL 0xDirección
+        // ==========================================
+        "JMP" | "CALL" => {
+            let addr = expect_imm_or_sym(&ops, 0, symbols, sl)?;
+            let sub = match m.as_str() {
+                "JMP"  => 0x0,
+                "CALL" => 0x1,
                 _ => unreachable!(),
             };
-            let w = word16(OP_ALU, rd, 0, sub);
-            Ok(w.to_be_bytes().to_vec())
-        }
-
-        // ---- JMP addr16 ----
-        "JMP" => {
-            let addr = expect_imm_or_sym(&ops, 0, symbols, sl)?;
-            let w1 = word16(OP_JMP, 0, 0, 0);
+            let w1: u16 = (0x9 << 12) | (sub & 0xF);
             let mut bytes = w1.to_be_bytes().to_vec();
             bytes.extend_from_slice(&addr.to_be_bytes());
             Ok(bytes)
         }
 
-        // ---- CALL addr16 ----
-        "CALL" => {
+        // ==========================================
+        // Fam 0xA: Saltos Condicionales (32 bits)
+        // JEQ, JNE, JGT, JLT, JGE, JLE, JC, JNC 0xDirección
+        // ==========================================
+        "JEQ" | "JNE" | "JGT" | "JLT" | "JGE" | "JLE" | "JC" | "JNC" => {
             let addr = expect_imm_or_sym(&ops, 0, symbols, sl)?;
-            let w1 = word16(OP_CALL, 0, 0, 0);
-            let mut bytes = w1.to_be_bytes().to_vec();
-            bytes.extend_from_slice(&addr.to_be_bytes());
-            Ok(bytes)
-        }
-
-        // ---- RET ----
-        "RET" => {
-            let w = word16(OP_RET, 0, 0, 0);
-            Ok(w.to_be_bytes().to_vec())
-        }
-
-        // ---- RETI ----
-        "RETI" => {
-            let w = word16(OP_INT, 0, 0, INT_RETI);
-            Ok(w.to_be_bytes().to_vec())
-        }
-
-        // ---- Branch instructions: BREQ, BRNE, BRCS, BRCC ----
-        "BREQ" | "BRNE" | "BRCS" | "BRCC" => {
-            let addr = expect_imm_or_sym(&ops, 0, symbols, sl)?;
-            let sub = match mnemonic {
-                "BREQ" => BR_EQ,
-                "BRNE" => BR_NE,
-                "BRCS" => BR_CS,
-                "BRCC" => BR_CC,
+            let sub = match m.as_str() {
+                "JEQ" => 0x0,
+                "JNE" => 0x1,
+                "JGT" => 0x2,
+                "JLT" => 0x3,
+                "JGE" => 0x4,
+                "JLE" => 0x5,
+                "JC"  => 0x6,
+                "JNC" => 0x7,
                 _ => unreachable!(),
             };
-            let w1 = word16(OP_BR, 0, 0, sub);
+            let w1: u16 = (0xA << 12) | (sub & 0xF);
             let mut bytes = w1.to_be_bytes().to_vec();
             bytes.extend_from_slice(&addr.to_be_bytes());
             Ok(bytes)
         }
 
-        // ---- EI ----
-        "EI" => {
-            let w = word16(OP_INT, 0, 0, INT_EI);
-            Ok(w.to_be_bytes().to_vec())
-        }
-
-        // ---- DI ----
-        "DI" => {
-            let w = word16(OP_INT, 0, 0, INT_DI);
-            Ok(w.to_be_bytes().to_vec())
-        }
-
-        // ---- HALT ----
-        "HALT" => {
-            let w = word16(OP_INT, 0, 0, INT_HALT);
-            Ok(w.to_be_bytes().to_vec())
-        }
-
-        // ---- IN Rd, [port] ----
-        "IN" => {
-            let rd = expect_reg(&ops, 0, sl)?;
-            let addr = expect_imm_or_sym(&ops, 1, symbols, sl)?;
-            let w1 = word16(OP_IO, rd, 0, IO_IN);
-            let mut bytes = w1.to_be_bytes().to_vec();
-            bytes.extend_from_slice(&addr.to_be_bytes());
-            Ok(bytes)
-        }
-
-        // ---- OUT [port], Rs ----
-        "OUT" => {
-            // OUT can be: OUT [port], Rs  or OUT port, Rs
-            let addr = expect_imm_or_sym(&ops, 0, symbols, sl)?;
-            let rs = expect_reg(&ops, 1, sl)?;
-            let w1 = word16(OP_IO, rs, 0, IO_OUT);
-            let mut bytes = w1.to_be_bytes().to_vec();
-            bytes.extend_from_slice(&addr.to_be_bytes());
-            Ok(bytes)
-        }
-
-        _ => bail!(
-            "{}:{}: unknown mnemonic '{}'",
-            sl.file,
-            sl.line_number,
-            mnemonic
-        ),
+        _ => bail!("{}:{}: unknown mnemonic '{}'", sl.file, sl.line_number, mnemonic),
     }
 }
 
 // ---------------------------------------------------------------------------
-// Helper: expect a register at position `pos` in the operand list
+// Bracket Helpers
 // ---------------------------------------------------------------------------
 
-fn expect_reg(ops: &[&Token], pos: usize, sl: &SourceLine) -> Result<u8> {
-    match ops.get(pos) {
-        Some(Token::Register(r)) => Ok(*r),
-        other => bail!(
-            "{}:{}: expected register at operand {}, found {:?}",
-            sl.file,
-            sl.line_number,
-            pos + 1,
-            other
-        ),
+fn parse_bracket_register(tokens: &[&Token], start: usize, sl: &SourceLine) -> Result<u8> {
+    // Expect '[' reg ']'
+    if tokens.get(start) != Some(&&Token::LBracket) {
+        bail!("{}:{}: expected '['", sl.file, sl.line_number);
     }
-}
-
-// ---------------------------------------------------------------------------
-// Helper: expect a number or symbol at position `pos`
-// ---------------------------------------------------------------------------
-
-fn expect_imm_or_sym(
-    ops: &[&Token],
-    pos: usize,
-    symbols: &SymbolTable,
-    sl: &SourceLine,
-) -> Result<u16> {
-    match ops.get(pos) {
-        Some(Token::Number(n)) => Ok(*n),
-        Some(Token::Identifier(name)) => symbols.lookup(name).ok_or_else(|| {
-            anyhow::anyhow!(
-                "{}:{}: undefined symbol '{}'",
-                sl.file,
-                sl.line_number,
-                name
-            )
-        }),
-        other => bail!(
-            "{}:{}: expected immediate value or symbol at operand {}, found {:?}",
-            sl.file,
-            sl.line_number,
-            pos + 1,
-            other
-        ),
+    let reg = match tokens.get(start + 1) {
+        Some(Token::Register(r)) => *r,
+        other => bail!("{}:{}: expected register inside brackets, found {:?}", sl.file, sl.line_number, other),
+    };
+    if tokens.get(start + 2) != Some(&&Token::RBracket) {
+        bail!("{}:{}: expected ']'", sl.file, sl.line_number);
     }
+    Ok(reg)
 }
 
-// ---------------------------------------------------------------------------
-// Bracket content: resolved via resolve_bracket (below)
-// ---------------------------------------------------------------------------
-
-enum BracketContent {
-    Register(u8),
-    Address(u16),
+fn parse_bracket_address(tokens: &[&Token], start: usize, symbols: &SymbolTable, sl: &SourceLine) -> Result<u16> {
+    if tokens.get(start) != Some(&&Token::LBracket) {
+        bail!("{}:{}: expected '['", sl.file, sl.line_number);
+    }
+    let token = tokens.get(start + 1).ok_or_else(|| anyhow::anyhow!("{}:{}: expected address inside brackets", sl.file, sl.line_number))?;
+    let addr = resolve_operand(token, symbols, sl)?;
+    if tokens.get(start + 2) != Some(&&Token::RBracket) {
+        bail!("{}:{}: expected ']'", sl.file, sl.line_number);
+    }
+    Ok(addr)
 }
 
-/// Find the index of the first token after a bracket pair starting at `start`.
-fn find_after_bracket(_ops: &[&Token], start: usize) -> usize {
-    // Skip '[', content, ']'
+fn find_after_bracket(tokens: &[&Token], start: usize) -> usize {
+    let mut i = start;
+    while i < tokens.len() {
+        if tokens[i] == &Token::RBracket {
+            return i + 1;
+        }
+        i += 1;
+    }
     start + 3
 }
 
-fn resolve_bracket(
-    ops: &[&Token],
-    start: usize,
-    symbols: &SymbolTable,
-    sl: &SourceLine,
-) -> Result<BracketContent> {
-    if ops.get(start) != Some(&&Token::LBracket) {
-        bail!(
-            "{}:{}: expected '[' at operand position {}",
-            sl.file,
-            sl.line_number,
-            start + 1
-        );
-    }
-    let content = ops.get(start + 1).ok_or_else(|| {
-        anyhow::anyhow!(
-            "{}:{}: expected content inside brackets",
-            sl.file,
-            sl.line_number
-        )
-    })?;
-    if ops.get(start + 2) != Some(&&Token::RBracket) {
-        bail!(
-            "{}:{}: expected ']' after bracket content",
-            sl.file,
-            sl.line_number
-        );
-    }
+// ---------------------------------------------------------------------------
+// Unit Tests
+// ---------------------------------------------------------------------------
 
-    match content {
-        Token::Register(r) => Ok(BracketContent::Register(*r)),
-        Token::Number(n) => Ok(BracketContent::Address(*n)),
-        Token::Identifier(name) => {
-            let addr = symbols.lookup(name).ok_or_else(|| {
-                anyhow::anyhow!(
-                    "{}:{}: undefined symbol '{}' in memory reference",
-                    sl.file,
-                    sl.line_number,
-                    name
-                )
-            })?;
-            Ok(BracketContent::Address(addr))
-        }
-        _ => bail!(
-            "{}:{}: unexpected token inside brackets: {:?}",
-            sl.file,
-            sl.line_number,
-            content
-        ),
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_encode_system_instructions() {
+        let symbols = SymbolTable::new();
+        let sl = SourceLine {
+            file: "test".into(),
+            line_number: 1,
+            text: "NOP".into(),
+            tokens: vec![],
+        };
+        let bytes = encode_instruction("NOP", &[], &symbols, &sl).unwrap();
+        assert_eq!(bytes, vec![0x00, 0x00]);
+
+        let bytes = encode_instruction("HALT", &[], &symbols, &sl).unwrap();
+        assert_eq!(bytes, vec![0x00, 0x01]);
     }
 }
+
