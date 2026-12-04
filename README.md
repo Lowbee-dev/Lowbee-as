@@ -69,47 +69,14 @@ _This will automatically generate the `firmware.mem`, `firmware.bin`, and `firmw
 
 ### Memory Map
 #### Lowbee Pollen
-```mermaid
-block-beta
-  columns 3
-
-  LK["<i>0xFFFF_FFFF_FFFF_FFFF</i>"]  MK["<b>KERNEL SPACE</b><br/>no accesible desde user"]  RK["<i>0xFFFF_8000_0000_0000</i>"]
-  L1["<i>0x0000_7FFF_FFFF_FFFF</i>"]  M1["<b>STACK</b> ⬇<br/>vars. locales · retorno"]   R1["<i>0x0000_7FFD_0000_0000</i>"]
-  L2[" "]                             M2["zona libre / guard page"]                         R2[" "]
-  L3["<i>0x0000_7FFD_0000_0000</i>"]  M3["<b>MMAP</b><br/>librerías .so · mmap"]              R3["<i>0x0000_7F00_0000_0000</i>"]
-  L4[" "]                             M4["zona libre"]                                     R4[" "]
-  L5["<i>0x0000_0060_2000</i>"]       M5["<b>HEAP</b> ⬆<br/>malloc / calloc / new"]           R5["<i>0x0000_0000_00E0_0000</i>"]
-  L6["<i>0x0000_0000_0060_2000</i>"]  M6["<b>.bss</b> — globales sin inicializar"]          R6["<i>0x0000_0000_0060_1000</i>"]
-  L7["<i>0x0000_0000_0060_1000</i>"]  M7["<b>.data</b> — globales inicializadas"]           R7["<i>0x0000_0000_0060_0000</i>"]
-  L8["<i>0x0000_0000_0060_0000</i>"]  M8["<b>.rodata</b> — constantes / literales"]         R8["<i>0x0000_0000_0040_1000</i>"]
-  L9["<i>0x0000_0000_0040_1000</i>"]  M9["<b>.text</b> — código (r-x)"]                     R9["<i>0x0000_0000_0040_0000</i>"]
-  L10["<i>0x0000_0000_0040_0000</i>"] M10["NULL / página no mapeada"]                       R10["<i>0x0000_0000_0000_0000</i>"]
-
-  %% Estilos de las direcciones (lados): invisibles para no romper el rectángulo
-  classDef addr fill:transparent,stroke:none,color:#333
-
-  %% Estilos de los segmentos (centro)
-  classDef kern  fill:#4a148c,stroke:#000,color:#fff
-  classDef stack fill:#1565c0,stroke:#000,color:#fff
-  classDef free  fill:#e0e0e0,stroke:#000,color:#333
-  classDef mmap  fill:#00838f,stroke:#000,color:#fff
-  classDef heap  fill:#2e7d32,stroke:#000,color:#fff
-  classDef data  fill:#ef6c00,stroke:#000,color:#fff
-  classDef code  fill:#c62828,stroke:#000,color:#fff
-
-  class LK,L1,L2,L3,L4,L5,L6,L7,L8,L9,L10,RK,R1,R2,R3,R4,R5,R6,R7,R8,R9,R10 addr
-  class MK kern
-  class M1 stack
-  class M2,M4 free
-  class M3 mmap
-  class M5 heap
-  class M6,M7,M8 data
-  class M9 code
-  class M10 free
-```
-```mermaid
-
-```
+|Start Address|End Address  |End Address |
+|--|--|--|
+| `0x0000` | `0x1814` | **SRAM** (Stack starts at `0x17FF`) |
+| `0x1800` | `0x1814` | **Peripherals** (GPIO, UART, Timers, etc.) |
+| `0x1815` | `0x37DE` |  _Reserved for future expansions_|
+| `0x37DF` | `0x3FDE` |  **EEPROM**|
+| `0x3FDF` | `0x3FFE` |  **Interrupt Vectors** (Reset, Timer, ADC, UART, etc.)|
+| `0x3FFF` | `0xFFFF` | **Program Memory** (48 KB) |
 
 ## 📝 Assembly Example
 
